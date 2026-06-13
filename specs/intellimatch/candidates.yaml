@@ -1,0 +1,151 @@
+app: intellimatch
+version: "1.0"
+
+tools:
+
+  - name: im_search_candidates
+    description: >
+      Search IntelliMatch candidate profiles by name, skills, location, or status.
+      Returns a list of matching candidates with profile summaries.
+    inputSchema:
+      type: object
+      properties:
+        query:
+          type: string
+          description: Search term — candidate name, skills, or keywords
+        status:
+          type: string
+          enum: [active, inactive, placed, all]
+          default: active
+          description: Filter by candidate status
+        location:
+          type: string
+          description: Filter by city or region (optional)
+        limit:
+          type: integer
+          default: 20
+          minimum: 1
+          maximum: 100
+      required:
+        - query
+    action:
+      type: http
+      connection: intellimatch_api
+      method: GET
+      path: /v1/candidates/search
+      params:
+        q: "{{query}}"
+        status: "{{status}}"
+        location: "{{location}}"
+        limit: "{{limit}}"
+
+  - name: im_get_candidate
+    description: >
+      Get full profile details for a specific IntelliMatch candidate including
+      work history, skills, certifications, and match scores.
+    inputSchema:
+      type: object
+      properties:
+        candidate_id:
+          type: string
+          description: Unique candidate identifier
+      required:
+        - candidate_id
+    action:
+      type: http
+      connection: intellimatch_api
+      method: GET
+      path: /v1/candidates/{{candidate_id}}
+
+  - name: im_get_candidate_db
+    description: >
+      Query IntelliMatch database directly for candidate records.
+      Use for bulk queries, custom filters, or when API limits are insufficient.
+    inputSchema:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [active, inactive, placed, all]
+          default: active
+        skill:
+          type: string
+          description: Filter by specific skill (optional)
+        limit:
+          type: integer
+          default: 50
+          minimum: 1
+          maximum: 500
+      required: []
+    action:
+      type: db
+      connection: intellimatch_db
+      # SECURITY: query uses $1,$2,$3 parameterized placeholders — no string interpolation
+      query: >
+        SELECT
+          c.id, c.first_name, c.last_name, c.email,
+          c.status, c.location, c.created_at,
+          array_agg(DISTINCT s.skill_name) AS skills
+        FROM candidates c
+        LEFT JOIN candidate_skills s ON s.candidate_id = c.id
+        WHERE
+          ($1::text IS NULL OR c.status = $1)
+          AND ($2::text IS NULL OR s.skill_name ILIKE '%' || $2 || '%')
+        GROUP BY c.id
+        ORDER BY c.created_at DESC
+        LIMIT $3
+      params:
+        - "{{status}}"
+        - "{{skill}}"
+        - "{{limit}}"
+
+  - name: im_match_jobs_for_candidate
+    description: >
+      Run IntelliMatch's AI matching engine to find the best-fit job openings
+      for a given candidate. Returns ranked jobs with match scores and reasoning.
+    inputSchema:
+      type: object
+      properties:
+        candidate_id:
+          type: string
+          description: Candidate to match against open jobs
+        min_score:
+          type: number
+          default: 0.6
+          minimum: 0
+          maximum: 1
+          description: Minimum match score threshold (0–1)
+        limit:
+          type: integer
+          default: 10
+          minimum: 1
+          maximum: 50
+      required:
+        - candidate_id
+    action:
+      type: http
+      connection: intellimatch_api
+      method: POST
+      path: /v1/matching/candidate-to-jobs
+      body:
+        candidateId: "{{candidate_id}}"
+        minScore: "{{min_score}}"
+        limit: "{{limit}}"
+
+  - name: im_get_pipeline_status
+    description: >
+      Get the current recruitment pipeline status for a candidate — which stage
+      they are in (applied, screening, interview, offer, placed, rejected).
+    inputSchema:
+      type: object
+      properties:
+        candidate_id:
+          type: string
+          description: Candidate identifier
+      required:
+        - candidate_id
+    action:
+      type: http
+      connection: intellimatch_api
+      method: GET
+      path: /v1/candidates/{{candidate_id}}/pipeline

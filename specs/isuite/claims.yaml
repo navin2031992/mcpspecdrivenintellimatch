@@ -1,0 +1,162 @@
+app: isuite
+version: "1.0"
+
+tools:
+
+  - name: is_search_claims
+    description: >
+      Search iSuite insurance claims by claim number, policy number,
+      claimant name, or status. Returns claims with current status and amounts.
+    inputSchema:
+      type: object
+      properties:
+        query:
+          type: string
+          description: Claim number, policy number, or claimant name
+        status:
+          type: string
+          enum: [open, under-review, approved, denied, settled, all]
+          default: open
+        claim_type:
+          type: string
+          enum: [auto, property, liability, medical, all]
+          default: all
+        limit:
+          type: integer
+          default: 20
+          minimum: 1
+          maximum: 100
+      required:
+        - query
+    action:
+      type: http
+      connection: isuite_api
+      method: GET
+      path: /v2/claims/search
+      params:
+        q: "{{query}}"
+        status: "{{status}}"
+        claimType: "{{claim_type}}"
+        limit: "{{limit}}"
+
+  - name: is_get_claim
+    description: >
+      Get full claim details from iSuite including incident description,
+      adjuster notes, documents, payments, and status history.
+    inputSchema:
+      type: object
+      properties:
+        claim_number:
+          type: string
+          description: iSuite claim number (e.g. CLM-2025-009876)
+      required:
+        - claim_number
+    action:
+      type: http
+      connection: isuite_api
+      method: GET
+      path: /v2/claims/{{claim_number}}
+
+  - name: is_submit_claim
+    description: >
+      Submit a new insurance claim in iSuite. Returns the assigned claim number
+      and initial status.
+    inputSchema:
+      type: object
+      properties:
+        policy_number:
+          type: string
+          description: Policy under which the claim is filed
+        claim_type:
+          type: string
+          enum: [auto, property, liability, medical]
+        incident_date:
+          type: string
+          description: Date of the incident (YYYY-MM-DD)
+        description:
+          type: string
+          description: Detailed description of the claim
+        estimated_amount:
+          type: number
+          description: Estimated claim amount in USD
+      required:
+        - policy_number
+        - claim_type
+        - incident_date
+        - description
+    action:
+      type: http
+      connection: isuite_api
+      method: POST
+      path: /v2/claims
+      body:
+        policyNumber: "{{policy_number}}"
+        claimType: "{{claim_type}}"
+        incidentDate: "{{incident_date}}"
+        description: "{{description}}"
+        estimatedAmount: "{{estimated_amount}}"
+
+  - name: is_get_claims_summary_db
+    description: >
+      Get a summary of iSuite claims from the SQL Server database — counts by
+      status, total liability, and average settlement amounts for analysis.
+    inputSchema:
+      type: object
+      properties:
+        year:
+          type: integer
+          description: Claims filed in this year
+        claim_type:
+          type: string
+          description: Filter by claim type (optional)
+      required:
+        - year
+    action:
+      type: db
+      connection: isuite_db
+      query: >
+        SELECT
+          c.ClaimType,
+          c.Status,
+          COUNT(*) AS ClaimCount,
+          SUM(c.ClaimedAmount) AS TotalClaimed,
+          AVG(c.SettledAmount) AS AvgSettled,
+          AVG(DATEDIFF(day, c.FiledDate, c.ClosedDate)) AS AvgDaysToClose
+        FROM Claims c
+        WHERE
+          YEAR(c.FiledDate) = @param1
+          AND (@param2 IS NULL OR c.ClaimType = @param2)
+          AND c.ClosedDate IS NOT NULL
+        GROUP BY c.ClaimType, c.Status
+        ORDER BY ClaimCount DESC
+      params:
+        - "{{year}}"
+        - "{{claim_type}}"
+
+  - name: is_add_claim_note
+    description: >
+      Add an adjuster note or status update to an existing iSuite claim.
+    inputSchema:
+      type: object
+      properties:
+        claim_number:
+          type: string
+          description: Claim to update
+        note:
+          type: string
+          description: Note or update to add
+        note_type:
+          type: string
+          enum: [adjuster-note, status-update, payment-info, document-request]
+          default: adjuster-note
+      required:
+        - claim_number
+        - note
+    action:
+      type: http
+      connection: isuite_api
+      method: POST
+      path: /v2/claims/{{claim_number}}/notes
+      body:
+        noteType: "{{note_type}}"
+        content: "{{note}}"

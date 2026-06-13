@@ -1,0 +1,129 @@
+app: isuite
+version: "1.0"
+
+tools:
+
+  - name: is_search_policies
+    description: >
+      Search iSuite insurance policies by policyholder name, policy number,
+      product type, or status. Returns matching policies with key details.
+    inputSchema:
+      type: object
+      properties:
+        query:
+          type: string
+          description: Policy number, policyholder name, or search keyword
+        product_type:
+          type: string
+          enum: [auto, home, life, health, commercial, all]
+          default: all
+        status:
+          type: string
+          enum: [active, lapsed, cancelled, pending, all]
+          default: active
+        limit:
+          type: integer
+          default: 20
+          minimum: 1
+          maximum: 100
+      required:
+        - query
+    action:
+      type: http
+      connection: isuite_api
+      method: GET
+      path: /v2/policies/search
+      params:
+        q: "{{query}}"
+        productType: "{{product_type}}"
+        status: "{{status}}"
+        limit: "{{limit}}"
+
+  - name: is_get_policy
+    description: >
+      Get complete policy details from iSuite including coverage, premiums,
+      beneficiaries, endorsements, and renewal dates.
+    inputSchema:
+      type: object
+      properties:
+        policy_number:
+          type: string
+          description: iSuite policy number (e.g. POL-2025-001234)
+      required:
+        - policy_number
+    action:
+      type: http
+      connection: isuite_api
+      method: GET
+      path: /v2/policies/{{policy_number}}
+
+  - name: is_get_policy_db
+    description: >
+      Query the iSuite SQL Server database directly for policy records.
+      Use for bulk analysis, custom reporting, or complex filters.
+    inputSchema:
+      type: object
+      properties:
+        product_type:
+          type: string
+          description: Filter by product type (optional)
+        status:
+          type: string
+          default: active
+        effective_after:
+          type: string
+          description: Only policies effective after this date (YYYY-MM-DD, optional)
+        limit:
+          type: integer
+          default: 100
+          minimum: 1
+          maximum: 500
+      required: []
+    action:
+      type: db
+      connection: isuite_db
+      # MSSQL uses @param1, @param2 named parameters
+      query: >
+        SELECT TOP (@param4)
+          p.PolicyNumber, p.PolicyholderName, p.ProductType,
+          p.Status, p.EffectiveDate, p.ExpirationDate,
+          p.AnnualPremium, p.AgentCode
+        FROM Policies p
+        WHERE
+          (@param1 IS NULL OR p.ProductType = @param1)
+          AND (@param2 IS NULL OR p.Status = @param2)
+          AND (@param3 IS NULL OR p.EffectiveDate >= @param3)
+        ORDER BY p.EffectiveDate DESC
+      params:
+        - "{{product_type}}"
+        - "{{status}}"
+        - "{{effective_after}}"
+        - "{{limit}}"
+
+  - name: is_renew_policy
+    description: >
+      Initiate a policy renewal in iSuite. Returns the renewal quote and
+      any changes to coverage or premium.
+    inputSchema:
+      type: object
+      properties:
+        policy_number:
+          type: string
+          description: Policy to renew
+        effective_date:
+          type: string
+          description: New effective date for renewal (YYYY-MM-DD)
+        notes:
+          type: string
+          description: Optional notes for the renewal
+      required:
+        - policy_number
+        - effective_date
+    action:
+      type: http
+      connection: isuite_api
+      method: POST
+      path: /v2/policies/{{policy_number}}/renew
+      body:
+        effectiveDate: "{{effective_date}}"
+        notes: "{{notes}}"

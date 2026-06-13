@@ -1,0 +1,159 @@
+app: isuite
+version: "1.0"
+
+tools:
+
+  - name: is_get_workflow
+    description: >
+      Get the current status and history of an iSuite workflow instance —
+      underwriting approvals, claim processing chains, or compliance reviews.
+    inputSchema:
+      type: object
+      properties:
+        workflow_id:
+          type: string
+          description: Workflow instance identifier
+      required:
+        - workflow_id
+    action:
+      type: http
+      connection: isuite_api
+      method: GET
+      path: /v2/workflows/{{workflow_id}}
+
+  - name: is_list_my_workflows
+    description: >
+      List iSuite workflows assigned to a user or team, filtered by status
+      and workflow type. Shows pending actions and due dates.
+    inputSchema:
+      type: object
+      properties:
+        assignee:
+          type: string
+          description: Username or team name (leave empty for current user)
+        workflow_type:
+          type: string
+          enum: [underwriting, claims-approval, compliance, policy-change, all]
+          default: all
+        status:
+          type: string
+          enum: [pending, in-progress, awaiting-approval, completed, all]
+          default: pending
+        limit:
+          type: integer
+          default: 25
+          minimum: 1
+          maximum: 100
+      required: []
+    action:
+      type: http
+      connection: isuite_api
+      method: GET
+      path: /v2/workflows
+      params:
+        assignee: "{{assignee}}"
+        type: "{{workflow_type}}"
+        status: "{{status}}"
+        limit: "{{limit}}"
+
+  - name: is_advance_workflow
+    description: >
+      Advance an iSuite workflow to the next step — approve, reject, or
+      send back for revision. Provide a decision and optional comments.
+    inputSchema:
+      type: object
+      properties:
+        workflow_id:
+          type: string
+          description: Workflow instance to advance
+        decision:
+          type: string
+          enum: [approve, reject, revise, escalate]
+          description: Decision to record for this step
+        comments:
+          type: string
+          description: Required justification for reject/escalate decisions
+        next_assignee:
+          type: string
+          description: Username to assign next step to (optional)
+      required:
+        - workflow_id
+        - decision
+    action:
+      type: http
+      connection: isuite_api
+      method: POST
+      path: /v2/workflows/{{workflow_id}}/advance
+      body:
+        decision: "{{decision}}"
+        comments: "{{comments}}"
+        nextAssignee: "{{next_assignee}}"
+
+  - name: is_get_workflow_logs
+    description: >
+      Fetch workflow processing logs from iSuite for debugging stalled or
+      failed workflow instances.
+    inputSchema:
+      type: object
+      properties:
+        workflow_id:
+          type: string
+          description: Workflow to inspect (optional — omit to get recent logs)
+        level:
+          type: string
+          enum: [ERROR, WARN, INFO, ALL]
+          default: ERROR
+        lines:
+          type: integer
+          default: 50
+          minimum: 10
+          maximum: 500
+      required: []
+    action:
+      type: log
+      source: http
+      connection: isuite_api
+      endpoint: /v2/workflows/logs
+      params:
+        workflowId: "{{workflow_id}}"
+        level: "{{level}}"
+        limit: "{{lines}}"
+
+  - name: is_screenshot_workflow
+    description: >
+      Take a screenshot of an iSuite workflow in the browser UI for visual
+      review or documentation purposes.
+    inputSchema:
+      type: object
+      properties:
+        workflow_id:
+          type: string
+          description: Workflow to capture
+      required:
+        - workflow_id
+    action:
+      type: ui
+      connection: isuite_ui
+      browser: chromium
+      headless: true
+      steps:
+        - action: navigate
+          url: "{{connection.baseUrl}}/login"
+        - action: fill
+          selector: "#username"
+          value: "{{connection.auth.username}}"
+        - action: fill
+          selector: "#password"
+          value: "{{connection.auth.password}}"
+        - action: click
+          selector: "[type=submit]"
+        - action: waitFor
+          selector: ".app-loaded"
+          timeout: 10000
+        - action: navigate
+          url: "{{connection.baseUrl}}/workflows/{{workflow_id}}"
+        - action: waitFor
+          selector: ".workflow-detail"
+          timeout: 8000
+        - action: screenshot
+          fullPage: true

@@ -1,0 +1,141 @@
+app: intellimatch
+version: "1.0"
+
+tools:
+
+  - name: im_get_matching_report
+    description: >
+      Generate an IntelliMatch summary report for a date range: total matches,
+      average scores, placement rates, and top-performing job families.
+    inputSchema:
+      type: object
+      properties:
+        from_date:
+          type: string
+          description: Report start date (YYYY-MM-DD)
+        to_date:
+          type: string
+          description: Report end date (YYYY-MM-DD)
+        department:
+          type: string
+          description: Scope report to a single department (optional)
+      required:
+        - from_date
+        - to_date
+    action:
+      type: http
+      connection: intellimatch_api
+      method: GET
+      path: /v1/reports/matching-summary
+      params:
+        from: "{{from_date}}"
+        to: "{{to_date}}"
+        department: "{{department}}"
+
+  - name: im_get_placement_metrics
+    description: >
+      Get placement metrics from the IntelliMatch database — total placements,
+      time-to-fill, and breakdown by department for a given period.
+    inputSchema:
+      type: object
+      properties:
+        year:
+          type: integer
+          description: Year (e.g. 2025)
+        quarter:
+          type: integer
+          enum: [1, 2, 3, 4]
+          description: Quarter (1–4, optional — omit for full year)
+      required:
+        - year
+    action:
+      type: db
+      connection: intellimatch_db
+      query: >
+        SELECT
+          department,
+          COUNT(*) AS placements,
+          ROUND(AVG(days_to_fill), 1) AS avg_days_to_fill,
+          ROUND(AVG(match_score), 3) AS avg_match_score
+        FROM placements
+        WHERE
+          EXTRACT(YEAR FROM placed_date) = $1
+          AND ($2::int IS NULL OR EXTRACT(QUARTER FROM placed_date) = $2)
+        GROUP BY department
+        ORDER BY placements DESC
+      params:
+        - "{{year}}"
+        - "{{quarter}}"
+
+  - name: im_get_application_logs
+    description: >
+      Fetch recent IntelliMatch application logs for debugging — errors,
+      matching engine events, or API call traces.
+    inputSchema:
+      type: object
+      properties:
+        level:
+          type: string
+          enum: [ERROR, WARN, INFO, DEBUG, ALL]
+          default: ERROR
+          description: Minimum log level to retrieve
+        service:
+          type: string
+          enum: [matching-engine, api, scheduler, all]
+          default: all
+          description: Service component to filter
+        lines:
+          type: integer
+          default: 100
+          minimum: 10
+          maximum: 1000
+      required: []
+    action:
+      type: log
+      source: http
+      connection: intellimatch_logs
+      endpoint: /logs/search
+      params:
+        level: "{{level}}"
+        service: "{{service}}"
+        limit: "{{lines}}"
+
+  - name: im_screenshot_dashboard
+    description: >
+      Take a screenshot of the IntelliMatch dashboard or a specific page
+      for visual verification and sharing.
+    inputSchema:
+      type: object
+      properties:
+        page:
+          type: string
+          enum: [dashboard, candidates, jobs, reports, settings]
+          default: dashboard
+          description: Which IntelliMatch page to screenshot
+      required: []
+    action:
+      type: ui
+      connection: intellimatch_ui
+      browser: chromium
+      headless: true
+      steps:
+        - action: navigate
+          url: "{{connection.baseUrl}}/login"
+        - action: fill
+          selector: "#username"
+          value: "{{connection.auth.username}}"
+        - action: fill
+          selector: "#password"
+          value: "{{connection.auth.password}}"
+        - action: click
+          selector: "[type=submit]"
+        - action: waitFor
+          selector: ".main-nav"
+          timeout: 10000
+        - action: navigate
+          url: "{{connection.baseUrl}}/{{page}}"
+        - action: waitFor
+          selector: ".page-content"
+          timeout: 8000
+        - action: screenshot
+          fullPage: false

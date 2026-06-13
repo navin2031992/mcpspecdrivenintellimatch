@@ -1,0 +1,159 @@
+app: intellimatch
+version: "1.0"
+
+tools:
+
+  - name: im_search_jobs
+    description: >
+      Search IntelliMatch job requisitions by title, department, location, or status.
+      Returns open positions with requirement summaries.
+    inputSchema:
+      type: object
+      properties:
+        query:
+          type: string
+          description: Job title, department, or keywords
+        status:
+          type: string
+          enum: [open, closed, on-hold, all]
+          default: open
+        department:
+          type: string
+          description: Filter by department name (optional)
+        location:
+          type: string
+          description: Filter by location or "remote" (optional)
+        limit:
+          type: integer
+          default: 20
+          minimum: 1
+          maximum: 100
+      required:
+        - query
+    action:
+      type: http
+      connection: intellimatch_api
+      method: GET
+      path: /v1/jobs/search
+      params:
+        q: "{{query}}"
+        status: "{{status}}"
+        department: "{{department}}"
+        location: "{{location}}"
+        limit: "{{limit}}"
+
+  - name: im_get_job
+    description: >
+      Get full details of an IntelliMatch job requisition including requirements,
+      compensation range, hiring manager, and open headcount.
+    inputSchema:
+      type: object
+      properties:
+        job_id:
+          type: string
+          description: Job requisition identifier
+      required:
+        - job_id
+    action:
+      type: http
+      connection: intellimatch_api
+      method: GET
+      path: /v1/jobs/{{job_id}}
+
+  - name: im_match_candidates_for_job
+    description: >
+      Find the best-fit candidates for a specific job opening using IntelliMatch's
+      AI matching engine. Returns ranked candidates with match scores.
+    inputSchema:
+      type: object
+      properties:
+        job_id:
+          type: string
+          description: Job requisition to match candidates against
+        min_score:
+          type: number
+          default: 0.65
+          minimum: 0
+          maximum: 1
+        limit:
+          type: integer
+          default: 15
+          minimum: 1
+          maximum: 50
+        status_filter:
+          type: string
+          enum: [active, all]
+          default: active
+          description: Only match candidates with this status
+      required:
+        - job_id
+    action:
+      type: http
+      connection: intellimatch_api
+      method: POST
+      path: /v1/matching/job-to-candidates
+      body:
+        jobId: "{{job_id}}"
+        minScore: "{{min_score}}"
+        limit: "{{limit}}"
+        candidateStatus: "{{status_filter}}"
+
+  - name: im_get_match_score
+    description: >
+      Calculate the match score between a specific candidate and job.
+      Returns a score (0–1) with a breakdown of matching criteria.
+    inputSchema:
+      type: object
+      properties:
+        candidate_id:
+          type: string
+          description: Candidate identifier
+        job_id:
+          type: string
+          description: Job requisition identifier
+      required:
+        - candidate_id
+        - job_id
+    action:
+      type: http
+      connection: intellimatch_api
+      method: GET
+      path: /v1/matching/score
+      params:
+        candidateId: "{{candidate_id}}"
+        jobId: "{{job_id}}"
+
+  - name: im_get_open_jobs_db
+    description: >
+      Query IntelliMatch database for all open job requisitions with headcount
+      and age. Useful for dashboards and bulk analysis.
+    inputSchema:
+      type: object
+      properties:
+        department:
+          type: string
+          description: Filter by department (optional, leave empty for all)
+        min_days_open:
+          type: integer
+          default: 0
+          description: Only show jobs open for at least this many days
+      required: []
+    action:
+      type: db
+      connection: intellimatch_db
+      query: >
+        SELECT
+          j.id, j.title, j.department, j.location,
+          j.headcount, j.status,
+          CURRENT_DATE - j.opened_date AS days_open,
+          j.hiring_manager
+        FROM job_requisitions j
+        WHERE
+          j.status = 'open'
+          AND ($1::text IS NULL OR j.department ILIKE '%' || $1 || '%')
+          AND (CURRENT_DATE - j.opened_date) >= $2
+        ORDER BY days_open DESC
+        LIMIT 200
+      params:
+        - "{{department}}"
+        - "{{min_days_open}}"

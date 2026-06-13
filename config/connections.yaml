@@ -1,0 +1,78 @@
+# Connection definitions for IntelliMatch and iSuite MCP
+# Values prefixed with ${VAR} are resolved from environment variables at startup.
+
+connections:
+
+  # ─── HTTP: IntelliMatch REST API ──────────────────────────────────────────
+  intellimatch_api:
+    type: http
+    baseUrl: "${INTELLIMATCH_API_URL}"
+    timeout: 30000
+    headers:
+      Accept: application/json
+      Content-Type: application/json
+    auth:
+      type: bearer
+      token: "${INTELLIMATCH_API_TOKEN}"
+
+  # ─── HTTP: iSuite REST API ────────────────────────────────────────────────
+  isuite_api:
+    type: http
+    baseUrl: "${ISUITE_API_URL}"
+    timeout: 30000
+    headers:
+      Accept: application/json
+      Content-Type: application/json
+    auth:
+      type: basic
+      username: "${ISUITE_USERNAME}"
+      password: "${ISUITE_PASSWORD}"
+
+  # ─── DB: IntelliMatch PostgreSQL ──────────────────────────────────────────
+  intellimatch_db:
+    type: postgres
+    host: "${INTELLIMATCH_DB_HOST}"
+    port: 5432
+    database: "${INTELLIMATCH_DB_NAME}"
+    user: "${INTELLIMATCH_DB_USER}"
+    password: "${INTELLIMATCH_DB_PASSWORD}"
+    ssl: false
+    pool:
+      min: 1
+      max: 5
+
+  # ─── DB: iSuite SQL Server ────────────────────────────────────────────────
+  isuite_db:
+    type: mssql
+    server: "${ISUITE_DB_HOST}"
+    database: "${ISUITE_DB_NAME}"
+    user: "${ISUITE_DB_USER}"
+    password: "${ISUITE_DB_PASSWORD}"
+    options:
+      encrypt: true
+      trustServerCertificate: false
+
+  # ─── Logs: IntelliMatch via HTTP log API ──────────────────────────────────
+  intellimatch_logs:
+    type: http
+    baseUrl: "${INTELLIMATCH_LOGS_URL}"
+    timeout: 20000
+    auth:
+      type: bearer
+      token: "${INTELLIMATCH_LOGS_TOKEN}"
+
+  # ─── UI: IntelliMatch Web App ─────────────────────────────────────────────
+  intellimatch_ui:
+    type: ui
+    baseUrl: "${INTELLIMATCH_UI_URL}"
+    auth:
+      username: "${INTELLIMATCH_UI_USER}"
+      password: "${INTELLIMATCH_UI_PASSWORD}"
+
+  # ─── UI: iSuite Web App ───────────────────────────────────────────────────
+  isuite_ui:
+    type: ui
+    baseUrl: "${ISUITE_UI_URL}"
+    auth:
+      username: "${ISUITE_UI_USER}"
+      password: "${ISUITE_UI_PASSWORD}"
